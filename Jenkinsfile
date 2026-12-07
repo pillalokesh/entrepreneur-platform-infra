@@ -92,38 +92,44 @@ pipeline {
                         }
                     }
 
-                    sh 'node --version'
-                    sh 'npm --version'
+                    // Enter the existing public website directory
+                    dir('frontend/public-website') {
 
-                    sh 'npm install'
+                        echo 'Building Public Website'
 
-                    sh '''
-                        set -eu
+                        sh 'node --version'
+                        sh 'npm --version'
 
-                        if node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)"; then
-                            npm test
-                        else
-                            echo 'No test script found. Skipping tests.'
-                        fi
-                    '''
+                        sh 'npm install'
 
-                    sh 'npm run build'
+                        sh '''
+                            set -eu
 
-                    sh '''
-                        set -eu
+                            if node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)"; then
+                                npm test
+                            else
+                                echo 'No test script found. Skipping tests.'
+                            fi
+                        '''
 
-                        test -d dist
+                        sh 'npm run build'
 
-                        find dist -type f -print -quit | grep -q .
+                        sh '''
+                            set -eu
 
-                        echo 'Build verification successful.'
-                    '''
+                            test -d dist
 
-                    stash(
-                        name: 'frontend-dist',
-                        includes: 'dist/**',
-                        useDefaultExcludes: false
-                    )
+                            find dist -type f -print -quit | grep -q .
+
+                            echo 'Public website build verification successful.'
+                        '''
+
+                        stash(
+                            name: 'frontend-dist',
+                            includes: 'dist/**',
+                            useDefaultExcludes: false
+                        )
+                    }
                 }
             }
         }
@@ -170,7 +176,7 @@ pipeline {
 
     post {
         success {
-            echo 'Application pipeline completed successfully.'
+            echo 'Public website pipeline completed successfully.'
             echo 'Website: https://entrepreneur-platform.pages.dev'
         }
 
