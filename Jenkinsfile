@@ -112,12 +112,23 @@ pipeline {
                             fi
                         '''
 
-                        sh 'npm run build'
+                        withEnv([
+                            'VITE_API_BASE_URL=https://entrepreneur-platform-production.up.railway.app/api',
+                            'CUSTOMER_APP_URL=https://entrepreneur-platform.pages.dev/customer',
+                            'ENTREPRENEUR_APP_URL=https://entrepreneur-platform.pages.dev/entrepreneur'
+                        ]) {
+                            sh 'npm run build:production'
+                        }
 
                         sh '''
                             set -eu
 
                             test -d dist
+
+                            test -f dist/customer/index.html
+                            test -f dist/customer/config.js
+                            test -f dist/entrepreneur/index.html
+                            test -f dist/entrepreneur/config.js
 
                             find dist -type f -print -quit | grep -q .
 
