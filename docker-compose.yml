@@ -1,0 +1,5 @@
+name: entrepreneur-platform-infra
+
+# Jenkins and both agents are managed outside this repository.
+# This intentionally empty Compose project must not create replacements.
+services: {}
