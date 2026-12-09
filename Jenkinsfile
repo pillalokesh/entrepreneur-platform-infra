@@ -14,10 +14,10 @@ pipeline {
             description: 'Application GitHub repository HTTPS URL'
         )
 
-        string(
+        choice(
             name: 'APP_BRANCH',
-            defaultValue: 'main',
-            description: 'Application branch'
+            choices: ['main', 'feature/ai-agent'],
+            description: 'Select application branch'
         )
 
         string(
@@ -45,6 +45,10 @@ pipeline {
 
     stages {
 
+        // --------------------------------------------------
+        // 1. VALIDATE CONFIGURATION
+        // --------------------------------------------------
+
         stage('Validate Configuration') {
             agent any
 
@@ -54,24 +58,40 @@ pipeline {
                         error('APP_REPOSITORY_URL is required.')
                     }
 
-                    if (!params.APP_BRANCH?.trim()) {
-                        error('APP_BRANCH is required.')
+                    if (!(params.APP_BRANCH in ['main', 'feature/ai-agent'])) {
+                        error('Unsupported application branch.')
                     }
 
                     if (!params.BUILD_AGENT_LABEL?.trim()) {
                         error('BUILD_AGENT_LABEL is required.')
                     }
 
-                    if (!params.DEPLOY_AGENT_LABEL?.trim()) {
-                        error('DEPLOY_AGENT_LABEL is required.')
+                    if (
+                        params.APP_BRANCH == 'main' &&
+                        !params.DEPLOY_AGENT_LABEL?.trim()
+                    ) {
+                        error('DEPLOY_AGENT_LABEL is required for main branch.')
                     }
                 }
 
+                echo "Selected application branch: ${params.APP_BRANCH}"
                 echo 'Pipeline configuration validated.'
             }
         }
 
+        // --------------------------------------------------
+        // 2. MAIN BRANCH - FRONTEND BUILD
+        // --------------------------------------------------
+
         stage('Build and Verify Application') {
+
+            when {
+                beforeAgent true
+                expression {
+                    params.APP_BRANCH == 'main'
+                }
+            }
+
             agent {
                 label "${params.BUILD_AGENT_LABEL ?: 'NO_VERIFIED_BUILD_AGENT_LABEL'}"
             }
@@ -92,7 +112,6 @@ pipeline {
                         }
                     }
 
-                    // Enter the existing public website directory
                     dir('frontend/public-website') {
 
                         echo 'Building Public Website'
@@ -145,7 +164,75 @@ pipeline {
             }
         }
 
+        // --------------------------------------------------
+        // 3. FEATURE/AI-AGENT BRANCH - AI TESTING
+        // --------------------------------------------------
+
+        stage('Build and Test AI Agent') {
+
+            when {
+                beforeAgent true
+                expression {
+                    params.APP_BRANCH == 'feature/ai-agent'
+                }
+            }
+
+            agent {
+                label "${params.BUILD_AGENT_LABEL ?: 'NO_VERIFIED_BUILD_AGENT_LABEL'}"
+            }
+
+            steps {
+                deleteDir()
+
+                dir('application') {
+
+                    script {
+                        if (params.APP_GIT_CREDENTIAL_ID?.trim()) {
+                            git branch: params.APP_BRANCH,
+                                credentialsId: params.APP_GIT_CREDENTIAL_ID.trim(),
+                                url: params.APP_REPOSITORY_URL
+                        } else {
+                            git branch: params.APP_BRANCH,
+                                url: params.APP_REPOSITORY_URL
+                        }
+                    }
+
+                    dir('ai-agent') {
+
+                        echo 'Building and Testing AI Agent'
+
+                        sh 'node --version'
+                        sh 'npm --version'
+
+                        sh '''
+                            set -eu
+
+                            test -f package.json
+
+                            echo 'Running AI Agent test suite.'
+
+                            npm test
+
+                            echo 'AI Agent tests completed successfully.'
+                        '''
+                    }
+                }
+            }
+        }
+
+        // --------------------------------------------------
+        // 4. MAIN BRANCH - CLOUDFLARE DEPLOYMENT
+        // --------------------------------------------------
+
         stage('Deploy to Cloudflare Pages') {
+
+            when {
+                beforeAgent true
+                expression {
+                    params.APP_BRANCH == 'main'
+                }
+            }
+
             agent {
                 label "${params.DEPLOY_AGENT_LABEL ?: 'NO_VERIFIED_DEPLOY_AGENT_LABEL'}"
             }
@@ -185,10 +272,22 @@ pipeline {
         }
     }
 
+    // --------------------------------------------------
+    // 5. POST BUILD STATUS
+    // --------------------------------------------------
+
     post {
+
         success {
-            echo 'Public website pipeline completed successfully.'
-            echo 'Website: https://entrepreneur-platform.pages.dev'
+            script {
+                if (params.APP_BRANCH == 'main') {
+                    echo 'Main branch frontend build and deployment completed successfully.'
+                    echo 'Website: https://entrepreneur-platform.pages.dev'
+                } else if (params.APP_BRANCH == 'feature/ai-agent') {
+                    echo 'AI Agent branch tests completed successfully.'
+                    echo 'AI Agent deployment is not enabled yet.'
+                }
+            }
         }
 
         failure {
@@ -196,6 +295,7 @@ pipeline {
         }
 
         always {
+            echo "Selected branch: ${params.APP_BRANCH}"
             echo 'Pipeline execution finished.'
         }
     }
